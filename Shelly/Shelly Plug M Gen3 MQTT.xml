@@ -1,0 +1,356 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Templates format="2" protocolVersion="83">
+  <Template revision="1.1" id="ea3107be-2484-4d13-9d18-451a733661e3">
+    <Name>Shelly Plug M Gen3 MQTT</Name>
+    <CcuModel>PacketParserCCU</CcuModel>
+    <Producer>Shelly</Producer>
+    <Model>S3PL-30110EU</Model>
+    <Description>Shelly Plug M Gen3 (S3PL-30110EU): one MQTT module, one switch and one electricity meter. Requires TapHome 2024.1 or newer (RECEIVEDMSG). Validated with Shelly firmware 2.2.0.
+
+Before importing, enable MQTT in the Shelly web interface and connect it to your broker. Enable "RPC over MQTT" and "RPC status notifications over MQTT". "Generic status update over MQTT" is optional.
+
+Import parameters:
+- MQTT broker IP address or hostname: required; use the broker address, not the plug IP address.
+- MQTT broker port: normally 1883 (unencrypted MQTT).
+- Shelly MQTT topic prefix: required; copy the exact "MQTT prefix" / "topic_prefix" from Shelly MQTT settings, without /# or a trailing slash. The default prefix is usually shellyplugmg3-&lt;device-id&gt;. A custom prefix is supported; do not assume it matches the MQTT Client ID.
+- Shelly device ID: optional. Leave empty to discover it automatically using Shelly.GetDeviceInfo. If entered, it initializes the DeviceId module variable; the reported hardware ID refreshes it after connection. It is diagnostic and is not used as the MQTT routing prefix.
+- MQTT broker username and password: optional; leave empty for a broker without authentication. These are broker credentials, not the Shelly web-interface password.
+
+The TopicPrefix and DeviceId module variables are initialized at import. Root topic is &lt;prefix&gt;/#. If changing the prefix after import, update both the TopicPrefix module variable and the module Root topic. The plug IP address is discovered as a service attribute; it is not required for communication. TapHome generates its own MQTT client ID.
+
+Live RPC notifications update the switch, power and energy. Full status is requested every 15 seconds; identity and configuration every 5 minutes. Power and energy are converted from W/Wh to TapHome kW/kWh. Partial notifications preserve fields not included in the message. Offline/LWT or a full-status timeout over 60 seconds marks device values unknown. Diagnostic service attributes show the last full snapshot; check MQTT availability and status age.
+
+Service attributes include voltage, current, frequency, internal temperature, firmware, Wi-Fi, uptime, protection errors, timers and configured electrical limits. Service actions include status refresh, reboot, firmware check/stable update, LED mode, auto-on/auto-off, power-on behaviour, timed switch-on and energy-counter reset. Reboot, update and energy reset require confirmation. Resetting energy counters can cause a decreasing-meter warning and a discontinuity in energy history. Firmware/reboot success means the request was accepted, not that the operation has finished.
+
+Import one instance per plug. RPC replies use &lt;prefix&gt;/taphome/rpc. Factory reset and Wi-Fi reset are intentionally not included.</Description>
+    <SuggestedCCUParameters />
+    <RevisionHistory>
+      <Revision id="1.0">Initial MQTT RPC integration for Shelly Plug M Gen3.</Revision>
+      <Revision id="1.1">Generic import parameters, optional broker credentials and module device identification. No installation-specific defaults.</Revision>
+    </RevisionHistory>
+    <ImportParameters>
+      <Parameter>
+        <Id>IpAddress</Id>
+        <Name>MQTT broker IP address or hostname (required)</Name>
+        <Value />
+      </Parameter>
+      <Parameter>
+        <Id>Port</Id>
+        <Name>MQTT broker port</Name>
+        <Value>1883</Value>
+      </Parameter>
+      <Parameter>
+        <Id>TopicPrefix</Id>
+        <Name>Shelly MQTT topic prefix (required, without /#)</Name>
+        <Value />
+      </Parameter>
+      <Parameter>
+        <Id>DeviceId</Id>
+        <Name>Shelly device ID (optional; auto-detected)</Name>
+        <Value />
+      </Parameter>
+      <Parameter>
+        <Id>User</Id>
+        <Name>MQTT broker username (optional)</Name>
+        <Value />
+      </Parameter>
+      <Parameter>
+        <Id>Password</Id>
+        <Name>MQTT broker password (optional)</Name>
+        <Value />
+      </Parameter>
+    </ImportParameters>
+    <Module>
+      <Name>Shelly Plug M Gen3 MQTT</Name>
+      <Id>-1</Id>
+      <Model>PacketParserModuleMqtt</Model>
+      <DeviceProperties>
+        <IpAddress>$[IpAddress]</IpAddress>
+        <Port>$[Port]</Port>
+        <User>$[User]</User>
+        <Password>$[Password]</Password>
+        <RootTopic>$[TopicPrefix]/#</RootTopic>
+        <InternalPollInterval>15000</InternalPollInterval>
+        <CustomVariables>[{"Name":"TopicPrefix","ValueTypeId":2,"NumericValue":0,"StringValue":"$[TopicPrefix]"},{"Name":"DeviceId","ValueTypeId":2,"NumericValue":0,"StringValue":"$[DeviceId]"},{"Name":"StatusJson","ValueTypeId":2,"NumericValue":0,"StringValue":"{}"},{"Name":"InfoJson","ValueTypeId":2,"NumericValue":0,"StringValue":"{}"},{"Name":"SwitchConfigJson","ValueTypeId":2,"NumericValue":0,"StringValue":"{}"},{"Name":"LedConfigJson","ValueTypeId":2,"NumericValue":0,"StringValue":"{}"},{"Name":"UpdateJson","ValueTypeId":2,"NumericValue":0,"StringValue":"{}"},{"Name":"LastRpcError","ValueTypeId":2,"NumericValue":0,"StringValue":"None"},{"Name":"SwitchErrors","ValueTypeId":2,"NumericValue":0,"StringValue":"None"},{"Name":"LastSeen","ValueTypeId":1,"NumericValue":0},{"Name":"LastStatus","ValueTypeId":1,"NumericValue":0},{"Name":"LastMetadata","ValueTypeId":1,"NumericValue":0},{"Name":"Online","ValueTypeId":1,"NumericValue":-1}]</CustomVariables>
+        <ReadScriptPacketParser>IF LENGTH(TopicPrefix) = 0
+ ADDERROR("Set the Shelly MQTT topic prefix in module variables and Root topic first");
+ RETURN(0);
+END
+VAR nowTime := NOW(Utc);
+IF LastStatus &gt; 0
+ IF nowTime.UNIXTIME - LastStatus &gt; 60 OR Online = 0
+  ADDERROR(1, "Shelly is offline or full status is older than 60 seconds");
+ END
+ELSE
+ ADDWARNING("Waiting for first Shelly MQTT status");
+END
+IF SwitchErrors != "None"
+ ADDERROR(2, "Shelly protection: " + SwitchErrors);
+END
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":1,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetStatus\"}");
+IF LastMetadata = 0 OR nowTime.UNIXTIME - LastMetadata &gt;= 300
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":2,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetDeviceInfo\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":3,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Switch.GetConfig\",\"params\":{\"id\":0}}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":4,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"PLUGS_UI.GetConfig\"}");
+ LastMetadata := nowTime.UNIXTIME;
+END</ReadScriptPacketParser>
+        <ListenerScriptPacketParser>VAR topic := RECEIVEDMSG.TOPIC;
+VAR payload := TOSTRING(RECEIVEDMSG.PAYLOAD);
+VAR nowTime := NOW(Utc);
+IF topic = TopicPrefix + "/online"
+ IF payload = "false"
+  Online := 0;
+ ELSEIF payload = "true"
+  Online := 1;
+ END
+ RETURN(0);
+END
+IF topic = TopicPrefix + "/events/rpc"
+ LastSeen := nowTime.UNIXTIME;
+ Online := 1;
+ RETURN(0);
+END
+IF topic != TopicPrefix + "/taphome/rpc"
+ RETURN(0);
+END
+LastSeen := nowTime.UNIXTIME;
+Online := 1;
+VAR requestId := PARSEJSON(payload, "id", TRUE);
+VAR err := PARSEJSON(payload, "error", TRUE);
+VAR resultText := "OK - Shelly accepted the request";
+IF !ISNULL(err)
+ resultText := "Shelly RPC error: " + TOSTRING(err);
+END
+
+IF !ISNULL(err)
+ LastRpcError := resultText;
+ELSE
+ IF requestId = 1 OR requestId = 100
+  StatusJson := PARSEJSON(payload, "result");
+  LastStatus := nowTime.UNIXTIME;
+  VAR errors := PARSEJSON(payload, "result['switch:0'].errors", TRUE);
+  SwitchErrors := "None";
+  IF !ISNULL(errors)
+   IF LENGTH(errors) &gt; 0
+    SwitchErrors := TOSTRING(errors);
+   END
+  END
+ ELSEIF requestId = 2
+  InfoJson := PARSEJSON(payload, "result");
+  VAR actualDeviceId := PARSEJSON(payload, "result.id", TRUE);
+  IF !ISNULL(actualDeviceId)
+   DeviceId := actualDeviceId;
+  END
+ ELSEIF requestId = 3
+  SwitchConfigJson := PARSEJSON(payload, "result");
+ ELSEIF requestId = 4
+  LedConfigJson := PARSEJSON(payload, "result");
+ END
+END
+IF requestId = 100
+COMPLETESERVICEACTION("Refresh status and configuration", resultText);
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":1,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetStatus\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":2,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetDeviceInfo\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":3,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Switch.GetConfig\",\"params\":{\"id\":0}}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":4,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"PLUGS_UI.GetConfig\"}");
+END
+IF requestId = 101
+COMPLETESERVICEACTION("Reboot Shelly", resultText);
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":1,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetStatus\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":2,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetDeviceInfo\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":3,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Switch.GetConfig\",\"params\":{\"id\":0}}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":4,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"PLUGS_UI.GetConfig\"}");
+END
+IF requestId = 102
+IF ISNULL(err)
+ UpdateJson := payload;
+ VAR stable := PARSEJSON(payload, "result.stable.version", TRUE);
+ resultText := IF(ISNULL(stable), "No new stable firmware available", "Stable firmware available: " + TOSTRING(stable));
+END
+COMPLETESERVICEACTION("Check firmware updates", resultText);
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":1,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetStatus\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":2,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetDeviceInfo\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":3,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Switch.GetConfig\",\"params\":{\"id\":0}}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":4,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"PLUGS_UI.GetConfig\"}");
+END
+IF requestId = 103
+COMPLETESERVICEACTION("Install stable firmware", resultText);
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":1,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetStatus\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":2,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetDeviceInfo\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":3,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Switch.GetConfig\",\"params\":{\"id\":0}}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":4,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"PLUGS_UI.GetConfig\"}");
+END
+IF requestId = 104
+COMPLETESERVICEACTION("Set LED indication", resultText);
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":1,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetStatus\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":2,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetDeviceInfo\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":3,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Switch.GetConfig\",\"params\":{\"id\":0}}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":4,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"PLUGS_UI.GetConfig\"}");
+END</ListenerScriptPacketParser>
+        <ServiceAttributesScriptsPacketParser>[{"AttributeDefinition":{"Name":"MQTT availability","Section":"Diagnostics"},"ReadFormula":"VAR n := NOW(Utc);\nIF(Online = 0, \"Offline\", IF(LastStatus = 0, \"Waiting for status\", IF(n.UNIXTIME - LastStatus &gt; 60, \"Status timeout\", \"Online\")));"},{"AttributeDefinition":{"Name":"Status age [s]","Section":"Diagnostics"},"ReadFormula":"VAR n := NOW(Utc);\nIF(LastStatus = 0, \"Unknown\", TOSTRING(n.UNIXTIME - LastStatus));"},{"AttributeDefinition":{"Name":"Last RPC error (historical)","Section":"Diagnostics"},"ReadFormula":"LastRpcError;"},{"AttributeDefinition":{"Name":"Electrical protection errors","Section":"Diagnostics"},"ReadFormula":"SwitchErrors;"},{"AttributeDefinition":{"Name":"Device ID","Section":"Device"},"ReadFormula":"IF(LENGTH(DeviceId) = 0, \"Waiting for device identification\", DeviceId);"},{"AttributeDefinition":{"Name":"Model","Section":"Device"},"ReadFormula":"VAR v := PARSEJSON(InfoJson, \"model\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"MAC","Section":"Device"},"ReadFormula":"VAR v := PARSEJSON(InfoJson, \"mac\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Firmware version","Section":"Device"},"ReadFormula":"VAR v := PARSEJSON(InfoJson, \"ver\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Firmware build","Section":"Device"},"ReadFormula":"VAR v := PARSEJSON(InfoJson, \"fw_id\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"IP address","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"wifi.sta_ip\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Wi-Fi SSID","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"wifi.ssid\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Wi-Fi RSSI","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"wifi.rssi\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" dBm\");"},{"AttributeDefinition":{"Name":"Wi-Fi channel","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"wifi.channel\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Uptime","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"sys.uptime\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" s\");"},{"AttributeDefinition":{"Name":"Device local time","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"sys.time\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Device Unix time","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"sys.unixtime\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" s\");"},{"AttributeDefinition":{"Name":"Free RAM","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"sys.ram_free\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" B\");"},{"AttributeDefinition":{"Name":"Free filesystem","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"sys.fs_free\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" B\");"},{"AttributeDefinition":{"Name":"Restart required","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"sys.restart_required\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Cloud connected","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"cloud.connected\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Matter fabrics","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"matter.num_fabrics\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Available updates","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"sys.available_updates\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Last explicit update check","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(UpdateJson, \"result.stable.version\", TRUE);\nIF(ISNULL(v), \"Not checked / no newer stable firmware\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"LED mode","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(LedConfigJson, \"leds.mode\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"LED night mode enabled","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(LedConfigJson, \"leds.night_mode.enable\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"}]</ServiceAttributesScriptsPacketParser>
+        <ServiceActionsScriptsPacketParser>[{"ActionDefinition":{"Name":"Refresh status and configuration"},"Script":"IF LENGTH(TopicPrefix) = 0\n RETURN(\"Set the Shelly MQTT topic prefix in module variables and Root topic first\");\nEND\nMQTTPUBLISH(TopicPrefix + \"/rpc\", \"{\\\"id\\\":100,\\\"src\\\":\\\"\" + TopicPrefix + \"/taphome\\\",\\\"method\\\":\\\"Shelly.GetStatus\\\"}\");\nMQTTPUBLISH(TopicPrefix + \"/rpc\", \"{\\\"id\\\":1,\\\"src\\\":\\\"\" + TopicPrefix + \"/taphome\\\",\\\"method\\\":\\\"Shelly.GetStatus\\\"}\");\nMQTTPUBLISH(TopicPrefix + \"/rpc\", \"{\\\"id\\\":2,\\\"src\\\":\\\"\" + TopicPrefix + \"/taphome\\\",\\\"method\\\":\\\"Shelly.GetDeviceInfo\\\"}\");\nMQTTPUBLISH(TopicPrefix + \"/rpc\", \"{\\\"id\\\":3,\\\"src\\\":\\\"\" + TopicPrefix + \"/taphome\\\",\\\"method\\\":\\\"Switch.GetConfig\\\",\\\"params\\\":{\\\"id\\\":0}}\");\nMQTTPUBLISH(TopicPrefix + \"/rpc\", \"{\\\"id\\\":4,\\\"src\\\":\\\"\" + TopicPrefix + \"/taphome\\\",\\\"method\\\":\\\"PLUGS_UI.GetConfig\\\"}\");\nRETURN(\"\");"},{"ActionDefinition":{"Name":"Reboot Shelly","BoolParameters":[{"FriendlyName":"Confirm this operation","Abbreviation":"Confirm","OffValueName":"Cancel","OnValueName":"Confirm"}]},"Script":"IF LENGTH(TopicPrefix) = 0\n RETURN(\"Set the Shelly MQTT topic prefix in module variables and Root topic first\");\nEND\nIF Confirm != 1\n RETURN(\"Cancelled\");\nEND\nMQTTPUBLISH(TopicPrefix + \"/rpc\", \"{\\\"id\\\":101,\\\"src\\\":\\\"\" + TopicPrefix + \"/taphome\\\",\\\"method\\\":\\\"Shelly.Reboot\\\",\\\"params\\\":{\\\"delay_ms\\\":1000}}\");\nRETURN(\"\");"},{"ActionDefinition":{"Name":"Check firmware updates"},"Script":"IF LENGTH(TopicPrefix) = 0\n RETURN(\"Set the Shelly MQTT topic prefix in module variables and Root topic first\");\nEND\nMQTTPUBLISH(TopicPrefix + \"/rpc\", \"{\\\"id\\\":102,\\\"src\\\":\\\"\" + TopicPrefix + \"/taphome\\\",\\\"method\\\":\\\"Shelly.CheckForUpdate\\\"}\");\nRETURN(\"\");"},{"ActionDefinition":{"Name":"Install stable firmware","BoolParameters":[{"FriendlyName":"Confirm this operation","Abbreviation":"Confirm","OffValueName":"Cancel","OnValueName":"Confirm"}]},"Script":"IF LENGTH(TopicPrefix) = 0\n RETURN(\"Set the Shelly MQTT topic prefix in module variables and Root topic first\");\nEND\nIF Confirm != 1\n RETURN(\"Cancelled\");\nEND\nMQTTPUBLISH(TopicPrefix + \"/rpc\", \"{\\\"id\\\":103,\\\"src\\\":\\\"\" + TopicPrefix + \"/taphome\\\",\\\"method\\\":\\\"Shelly.Update\\\",\\\"params\\\":{\\\"stage\\\":\\\"stable\\\"}}\");\nRETURN(\"\");"},{"ActionDefinition":{"Name":"Set LED indication","EnumParameters":[{"FriendlyName":"LED mode","Abbreviation":"Mode","Values":[{"Item1":0,"Item2":"Power consumption"},{"Item1":1,"Item2":"Switch state"},{"Item1":2,"Item2":"Off"}]}]},"Script":"IF LENGTH(TopicPrefix) = 0\n RETURN(\"Set the Shelly MQTT topic prefix in module variables and Root topic first\");\nEND\nVAR modeName := IF(Mode = 0, \"power\", IF(Mode = 1, \"switch\", \"off\"));\nMQTTPUBLISH(TopicPrefix + \"/rpc\", \"{\\\"id\\\":104,\\\"src\\\":\\\"\" + TopicPrefix + \"/taphome\\\",\\\"method\\\":\\\"PLUGS_UI.SetConfig\\\",\\\"params\\\":\" + \"{\\\"config\\\":{\\\"leds\\\":{\\\"mode\\\":\\\"\" + modeName + \"\\\"}}}\" + \"}\");\nRETURN(\"\");"}]</ServiceActionsScriptsPacketParser>
+      </DeviceProperties>
+      <Devices>
+        <Device>
+          <Name>Shelly Plug M - Switch</Name>
+          <Id>-2</Id>
+          <Model>PacketParserSwitch</Model>
+          <DeviceProperties>
+            <IsDecentralized>True</IsDecentralized>
+            <InternalPollInterval>15000</InternalPollInterval>
+            <ShouldDoPeriodicWrite>False</ShouldDoPeriodicWrite>
+            <NegateState>False</NegateState>
+            <OnStateName>${general_on}</OnStateName>
+            <OffStateName>${general_off}</OffStateName>
+            <OnStateIconId>60</OnStateIconId>
+            <OffStateIconId>61</OffStateIconId>
+            <CustomVariables>[{"Name":"WriteError","ValueTypeId":2,"NumericValue":0,"StringValue":"None"}]</CustomVariables>
+            <ReadScriptPacketParser />
+            <ReadSwitchStateScriptPacketParser>VAR nowTime := NOW(Utc);
+IF Online = 0 OR (LastStatus &gt; 0 AND nowTime.UNIXTIME - LastStatus &gt; 60)
+ St := NaN;
+ ADDERROR("Shelly unavailable; values are unknown");
+END
+IF WriteError != "None"
+ ADDERROR(2, WriteError);
+END</ReadSwitchStateScriptPacketParser>
+            <WriteSwitchStateScriptPacketParser>IF LENGTH(TopicPrefix) = 0
+ ADDERROR("Set the Shelly MQTT topic prefix in module variables and Root topic first");
+ RETURN(0);
+END
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":10,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Switch.Set\",\"params\":" + "{\"id\":0,\"on\":" + IF(St = 1, "true", "false") + "}" + "}");</WriteSwitchStateScriptPacketParser>
+            <ListenerScriptPacketParser>VAR topic := RECEIVEDMSG.TOPIC;
+VAR payload := TOSTRING(RECEIVEDMSG.PAYLOAD);
+VAR component := Null;
+IF topic = TopicPrefix + "/events/rpc"
+ component := PARSEJSON(payload, "params['switch:0']", TRUE);
+ELSEIF topic = TopicPrefix + "/status/switch:0"
+ component := payload;
+ELSEIF topic = TopicPrefix + "/taphome/rpc"
+VAR requestId := PARSEJSON(payload, "id", TRUE);
+VAR err := PARSEJSON(payload, "error", TRUE);
+VAR resultText := "OK - Shelly accepted the request";
+IF !ISNULL(err)
+ resultText := "Shelly RPC error: " + TOSTRING(err);
+END
+IF requestId = 201
+COMPLETESERVICEACTION("Configure auto-off", resultText);
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":1,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetStatus\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":2,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetDeviceInfo\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":3,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Switch.GetConfig\",\"params\":{\"id\":0}}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":4,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"PLUGS_UI.GetConfig\"}");
+END
+IF requestId = 202
+COMPLETESERVICEACTION("Configure auto-on", resultText);
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":1,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetStatus\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":2,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetDeviceInfo\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":3,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Switch.GetConfig\",\"params\":{\"id\":0}}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":4,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"PLUGS_UI.GetConfig\"}");
+END
+IF requestId = 203
+COMPLETESERVICEACTION("Set power-on behaviour", resultText);
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":1,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetStatus\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":2,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetDeviceInfo\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":3,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Switch.GetConfig\",\"params\":{\"id\":0}}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":4,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"PLUGS_UI.GetConfig\"}");
+END
+IF requestId = 204
+COMPLETESERVICEACTION("Turn on temporarily", resultText);
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":1,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetStatus\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":2,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetDeviceInfo\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":3,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Switch.GetConfig\",\"params\":{\"id\":0}}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":4,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"PLUGS_UI.GetConfig\"}");
+END
+ IF requestId = 10
+  IF !ISNULL(err)
+   WriteError := resultText;
+  ELSE
+   WriteError := "None";
+  END
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":1,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetStatus\"}");
+ END
+ IF requestId = 1 OR requestId = 100
+  component := PARSEJSON(payload, "result['switch:0']", TRUE);
+ END
+ELSEIF topic = TopicPrefix + "/online"
+ IF payload = "false"
+  St := NaN;
+ END
+END
+IF !ISNULL(component)
+ VAR value := PARSEJSON(component, "output", TRUE);
+ IF !ISNULL(value)
+  St := IF(value, 1, 0);
+ END
+END</ListenerScriptPacketParser>
+            <ServiceAttributesScriptsPacketParser>[{"AttributeDefinition":{"Name":"Voltage","Section":"Electrical"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].voltage\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" V\");"},{"AttributeDefinition":{"Name":"Current","Section":"Electrical"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].current\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" A\");"},{"AttributeDefinition":{"Name":"Frequency","Section":"Electrical"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].freq\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" Hz\");"},{"AttributeDefinition":{"Name":"Active power","Section":"Electrical"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].apower\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" W\");"},{"AttributeDefinition":{"Name":"Internal temperature","Section":"Electrical"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].temperature.tC\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" C\");"},{"AttributeDefinition":{"Name":"Returned energy","Section":"Electrical"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].ret_aenergy.total\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" Wh\");"},{"AttributeDefinition":{"Name":"Last switching error","Section":"Diagnostics"},"ReadFormula":"WriteError;"},{"AttributeDefinition":{"Name":"Last control source","Section":"Switch"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].source\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Time switched on","Section":"Switch"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].counts.on_time\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" s\");"},{"AttributeDefinition":{"Name":"Switch-on count","Section":"Switch"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].counts.switch_on\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Timer started at","Section":"Switch"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].timer_started_at\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Timer duration","Section":"Switch"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].timer_duration\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" s\");"},{"AttributeDefinition":{"Name":"Power-on behaviour","Section":"Configuration"},"ReadFormula":"VAR v := PARSEJSON(SwitchConfigJson, \"initial_state\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Auto-off enabled","Section":"Configuration"},"ReadFormula":"VAR v := PARSEJSON(SwitchConfigJson, \"auto_off\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Auto-off delay","Section":"Configuration"},"ReadFormula":"VAR v := PARSEJSON(SwitchConfigJson, \"auto_off_delay\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" s\");"},{"AttributeDefinition":{"Name":"Auto-on enabled","Section":"Configuration"},"ReadFormula":"VAR v := PARSEJSON(SwitchConfigJson, \"auto_on\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \"\");"},{"AttributeDefinition":{"Name":"Auto-on delay","Section":"Configuration"},"ReadFormula":"VAR v := PARSEJSON(SwitchConfigJson, \"auto_on_delay\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" s\");"},{"AttributeDefinition":{"Name":"Power limit","Section":"Configuration"},"ReadFormula":"VAR v := PARSEJSON(SwitchConfigJson, \"power_limit\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" W\");"},{"AttributeDefinition":{"Name":"Current limit","Section":"Configuration"},"ReadFormula":"VAR v := PARSEJSON(SwitchConfigJson, \"current_limit\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" A\");"},{"AttributeDefinition":{"Name":"Voltage limit","Section":"Configuration"},"ReadFormula":"VAR v := PARSEJSON(SwitchConfigJson, \"voltage_limit\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" V\");"}]</ServiceAttributesScriptsPacketParser>
+            <ServiceActionsScriptsPacketParser>[{"ActionDefinition":{"Name":"Configure auto-off","NumericParameters":[{"FriendlyName":"Delay [s]; 0 disables timer","Abbreviation":"Seconds","IsFloat":false,"MinValue":0,"MaxValue":86400}]},"Script":"IF LENGTH(TopicPrefix) = 0\n RETURN(\"Set the Shelly MQTT topic prefix in module variables and Root topic first\");\nEND\nIF Seconds &lt; 0 OR Seconds &gt; 86400\n RETURN(\"Seconds must be 0..86400\");\nEND\nMQTTPUBLISH(TopicPrefix + \"/rpc\", \"{\\\"id\\\":201,\\\"src\\\":\\\"\" + TopicPrefix + \"/taphome\\\",\\\"method\\\":\\\"Switch.SetConfig\\\",\\\"params\\\":\" + \"{\\\"id\\\":0,\\\"config\\\":{\\\"auto_off\\\":\" + IF(Seconds &gt; 0, \"true\", \"false\") + \",\\\"auto_off_delay\\\":\" + TOSTRING(MAX(Seconds, 1)) + \"}}\" + \"}\");\nRETURN(\"\");"},{"ActionDefinition":{"Name":"Configure auto-on","NumericParameters":[{"FriendlyName":"Delay [s]; 0 disables timer","Abbreviation":"Seconds","IsFloat":false,"MinValue":0,"MaxValue":86400}]},"Script":"IF LENGTH(TopicPrefix) = 0\n RETURN(\"Set the Shelly MQTT topic prefix in module variables and Root topic first\");\nEND\nIF Seconds &lt; 0 OR Seconds &gt; 86400\n RETURN(\"Seconds must be 0..86400\");\nEND\nMQTTPUBLISH(TopicPrefix + \"/rpc\", \"{\\\"id\\\":202,\\\"src\\\":\\\"\" + TopicPrefix + \"/taphome\\\",\\\"method\\\":\\\"Switch.SetConfig\\\",\\\"params\\\":\" + \"{\\\"id\\\":0,\\\"config\\\":{\\\"auto_on\\\":\" + IF(Seconds &gt; 0, \"true\", \"false\") + \",\\\"auto_on_delay\\\":\" + TOSTRING(MAX(Seconds, 1)) + \"}}\" + \"}\");\nRETURN(\"\");"},{"ActionDefinition":{"Name":"Set power-on behaviour","EnumParameters":[{"FriendlyName":"After power restoration","Abbreviation":"Mode","Values":[{"Item1":0,"Item2":"Off"},{"Item1":1,"Item2":"On"},{"Item1":2,"Item2":"Restore previous state"}]}]},"Script":"IF LENGTH(TopicPrefix) = 0\n RETURN(\"Set the Shelly MQTT topic prefix in module variables and Root topic first\");\nEND\nVAR modeName := IF(Mode = 0, \"off\", IF(Mode = 1, \"on\", \"restore_last\"));\nMQTTPUBLISH(TopicPrefix + \"/rpc\", \"{\\\"id\\\":203,\\\"src\\\":\\\"\" + TopicPrefix + \"/taphome\\\",\\\"method\\\":\\\"Switch.SetConfig\\\",\\\"params\\\":\" + \"{\\\"id\\\":0,\\\"config\\\":{\\\"initial_state\\\":\\\"\" + modeName + \"\\\"}}\" + \"}\");\nRETURN(\"\");"},{"ActionDefinition":{"Name":"Turn on temporarily","NumericParameters":[{"FriendlyName":"On duration [s]","Abbreviation":"Seconds","IsFloat":false,"MinValue":1,"MaxValue":86400}]},"Script":"IF LENGTH(TopicPrefix) = 0\n RETURN(\"Set the Shelly MQTT topic prefix in module variables and Root topic first\");\nEND\nIF Seconds &lt; 1 OR Seconds &gt; 86400\n RETURN(\"Seconds must be 1..86400\");\nEND\nMQTTPUBLISH(TopicPrefix + \"/rpc\", \"{\\\"id\\\":204,\\\"src\\\":\\\"\" + TopicPrefix + \"/taphome\\\",\\\"method\\\":\\\"Switch.Set\\\",\\\"params\\\":\" + \"{\\\"id\\\":0,\\\"on\\\":true,\\\"toggle_after\\\":\" + TOSTRING(Seconds) + \"}\" + \"}\");\nRETURN(\"\");"}]</ServiceActionsScriptsPacketParser>
+          </DeviceProperties>
+        </Device>
+        <Device>
+          <Name>Shelly Plug M - Electricity meter</Name>
+          <Id>-3</Id>
+          <Model>PacketParserElectricityMeter</Model>
+          <DeviceProperties>
+            <InternalPollInterval>15000</InternalPollInterval>
+            <Calibration>0</Calibration>
+            <CustomVariables>[]</CustomVariables>
+            <ReadScriptPacketParser />
+            <ReadTotalConsumptionScriptPacketParser>VAR nowTime := NOW(Utc);
+IF Online = 0 OR (LastStatus &gt; 0 AND nowTime.UNIXTIME - LastStatus &gt; 60)
+ To := NaN;
+ ADDERROR("Shelly unavailable; values are unknown");
+END</ReadTotalConsumptionScriptPacketParser>
+            <ReadDemandScriptPacketParser>VAR nowTime := NOW(Utc);
+IF Online = 0 OR (LastStatus &gt; 0 AND nowTime.UNIXTIME - LastStatus &gt; 60)
+ Ed := NaN;
+ ADDERROR("Shelly unavailable; values are unknown");
+END</ReadDemandScriptPacketParser>
+            <ListenerScriptPacketParser>VAR topic := RECEIVEDMSG.TOPIC;
+VAR payload := TOSTRING(RECEIVEDMSG.PAYLOAD);
+VAR component := Null;
+IF topic = TopicPrefix + "/events/rpc"
+ component := PARSEJSON(payload, "params['switch:0']", TRUE);
+ELSEIF topic = TopicPrefix + "/status/switch:0"
+ component := payload;
+ELSEIF topic = TopicPrefix + "/taphome/rpc"
+VAR requestId := PARSEJSON(payload, "id", TRUE);
+VAR err := PARSEJSON(payload, "error", TRUE);
+VAR resultText := "OK - Shelly accepted the request";
+IF !ISNULL(err)
+ resultText := "Shelly RPC error: " + TOSTRING(err);
+END
+IF requestId = 301
+COMPLETESERVICEACTION("Reset Shelly energy counters", resultText);
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":1,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetStatus\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":2,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Shelly.GetDeviceInfo\"}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":3,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"Switch.GetConfig\",\"params\":{\"id\":0}}");
+MQTTPUBLISH(TopicPrefix + "/rpc", "{\"id\":4,\"src\":\"" + TopicPrefix + "/taphome\",\"method\":\"PLUGS_UI.GetConfig\"}");
+END
+ IF requestId = 1 OR requestId = 100
+  component := PARSEJSON(payload, "result['switch:0']", TRUE);
+ END
+ELSEIF topic = TopicPrefix + "/online"
+ IF payload = "false"
+  Ed := NaN;
+  To := NaN;
+ END
+END
+IF !ISNULL(component)
+ VAR value := PARSEJSON(component, "apower", TRUE);
+ IF !ISNULL(value)
+  Ed := value / 1000.0;
+ END
+ VAR energyValue := PARSEJSON(component, "aenergy.total", TRUE);
+ IF !ISNULL(energyValue)
+  To := energyValue / 1000.0;
+ END
+END</ListenerScriptPacketParser>
+            <ServiceAttributesScriptsPacketParser>[{"AttributeDefinition":{"Name":"Voltage","Section":"Electrical"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].voltage\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" V\");"},{"AttributeDefinition":{"Name":"Current","Section":"Electrical"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].current\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" A\");"},{"AttributeDefinition":{"Name":"Frequency","Section":"Electrical"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].freq\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" Hz\");"},{"AttributeDefinition":{"Name":"Active power","Section":"Electrical"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].apower\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" W\");"},{"AttributeDefinition":{"Name":"Internal temperature","Section":"Electrical"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].temperature.tC\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" C\");"},{"AttributeDefinition":{"Name":"Returned energy","Section":"Electrical"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].ret_aenergy.total\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" Wh\");"},{"AttributeDefinition":{"Name":"Imported energy (raw Shelly counter)","Section":"Diagnostics"},"ReadFormula":"VAR v := PARSEJSON(StatusJson, \"['switch:0'].aenergy.total\", TRUE);\nIF(ISNULL(v), \"Not available\", TOSTRING(v) + \" Wh\");"}]</ServiceAttributesScriptsPacketParser>
+            <ServiceActionsScriptsPacketParser>[{"ActionDefinition":{"Name":"Reset Shelly energy counters","BoolParameters":[{"FriendlyName":"Confirm this operation","Abbreviation":"Confirm","OffValueName":"Cancel","OnValueName":"Confirm"}]},"Script":"IF LENGTH(TopicPrefix) = 0\n RETURN(\"Set the Shelly MQTT topic prefix in module variables and Root topic first\");\nEND\nIF Confirm != 1\n RETURN(\"Cancelled\");\nEND\nMQTTPUBLISH(TopicPrefix + \"/rpc\", \"{\\\"id\\\":301,\\\"src\\\":\\\"\" + TopicPrefix + \"/taphome\\\",\\\"method\\\":\\\"Switch.ResetCounters\\\",\\\"params\\\":{\\\"id\\\":0,\\\"type\\\":[\\\"aenergy\\\",\\\"ret_aenergy\\\"]}}\");\nRETURN(\"\");"}]</ServiceActionsScriptsPacketParser>
+          </DeviceProperties>
+        </Device>
+      </Devices>
+    </Module>
+  </Template>
+</Templates>
