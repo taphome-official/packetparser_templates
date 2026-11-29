@@ -13,9 +13,9 @@
 
 Device setup: open http://&lt;shellyIpAddress&gt; -&gt; Settings -&gt; Connectivity -&gt; MQTT. Enable MQTT, fill in "Server" as {MQTT broker IP}:{port} (and user/password if your broker requires them). Leave "Enable RPC over MQTT" ticked - that is how this template switches the sockets. Tick "RPC status notifications over MQTT" and "Generic status update over MQTT" so the device publishes both the events/rpc and status/... topics. Note that MQTT and the Shelly Cloud connection are mutually exclusive.
 
-"Power strip topic (MQTT prefix)" is the value of the "MQTT Prefix" field on that same page, entered exactly as configured and without a trailing slash. By default the device publishes at the root of the broker under its device ID, shellypstripg4-&lt;deviceid&gt; (12 hex characters, lower case), but the prefix can be changed to anything, including a multi-level one such as shellies/shellypstrip-livingroom. The device then publishes to &lt;topic&gt;/status/switch:0 .. switch:3, &lt;topic&gt;/events/rpc and &lt;topic&gt;/online, and accepts commands on &lt;topic&gt;/rpc.
+"Power strip topic (MQTT prefix)" is the value of the "MQTT Prefix" field on that same page, entered exactly as configured and without a trailing slash. Set it to shellies/&lt;your device name&gt;, for example shellies/shellypstrip-livingroom. The device then publishes to &lt;topic&gt;/status/switch:0 .. switch:3, &lt;topic&gt;/events/rpc and &lt;topic&gt;/online, and accepts commands on &lt;topic&gt;/rpc.
 
-The module subscribes to &lt;topic&gt;/#, so it receives this device only, whatever prefix it uses. Incoming messages are additionally matched against the full prefix, so the root topic can safely be widened after import (for example to shellies/# when all your devices share that prefix) without other devices interfering.
+The module subscribes to the root topic shellies/#, so all Shelly devices sharing that prefix arrive on one subscription; every message is then matched against the power strip topic above, and other devices are ignored. If the device uses the factory prefix (the device ID, shellypstripg4-&lt;deviceid&gt;) instead of a shellies/ one, either change the prefix in the device to shellies/&lt;name&gt;, or after import change the module's Root topic to &lt;topic&gt;/#.
 
 Sockets are numbered as in the Shelly app: Socket 1 is switch:0, Socket 4 is switch:3.</Description>
     <ImportParameters>
@@ -41,7 +41,7 @@ Sockets are numbered as in the Shelly app: Socket 1 is switch:0, Socket 4 is swi
       </Parameter>
       <Parameter>
         <Name>Power strip topic (MQTT prefix)</Name>
-        <Value>shellypstripg4-123456789012</Value>
+        <Value>shellies/shellypstrip</Value>
         <Id>mID</Id>
       </Parameter>
     </ImportParameters>
@@ -65,13 +65,13 @@ END</ReadScriptPacketParser>
         <CustomVariables>[{"Name":"plugTopic","ValueTypeId":2,"NumericValue":0,"StringValue":"$[mID]"},{"Name":"internalTemp","ValueTypeId":1,"NumericValue":"NaN"},{"Name":"isOnline","ValueTypeId":1,"NumericValue":1},{"Name":"gotStatus","ValueTypeId":1,"NumericValue":0}]</CustomVariables>
         <ServiceAttributesScriptsPacketParser>[{"AttributeDefinition":{"Name":"${temperature} [°C]"},"ReadFormula":"internalTemp"}]</ServiceAttributesScriptsPacketParser>
         <ServiceActionsScriptsPacketParser>[{"ActionDefinition":{"Name":"${xml_update_fw}","NumericParameters":[],"BoolParameters":[],"EnumParameters":[]},"Script":"MQTTPUBLISH(plugTopic + \"/rpc\", \"{\\\"id\\\":1,\\\"src\\\":\\\"taphome\\\",\\\"method\\\":\\\"Shelly.Update\\\",\\\"params\\\":{\\\"stage\\\":\\\"stable\\\"}}\");\r\nRETURN(\"OK\");"},{"ActionDefinition":{"Name":"Reboot","NumericParameters":[],"BoolParameters":[],"EnumParameters":[]},"Script":"MQTTPUBLISH(plugTopic + \"/rpc\", \"{\\\"id\\\":1,\\\"src\\\":\\\"taphome\\\",\\\"method\\\":\\\"Shelly.Reboot\\\"}\");\r\nRETURN(\"OK\");"}]</ServiceActionsScriptsPacketParser>
-        <ListenerScriptPacketParser>IF(plugTopic = "shellypstripg4-123456789012")
-    ADDERROR("Set correct 'plugTopic' value in module variables. It is the MQTT prefix from 'http://shellyIpAddress' -&gt; Settings -&gt; Connectivity -&gt; MQTT, by default 'shellypstripg4-&lt;deviceid&gt;'.");
+        <ListenerScriptPacketParser>IF(plugTopic = "shellies/shellypstrip")
+    ADDERROR("Set correct 'plugTopic' value in module variables. It is the MQTT prefix from 'http://shellyIpAddress' -&gt; Settings -&gt; Connectivity -&gt; MQTT, for example 'shellies/shellypstrip-livingroom'.");
     RETURN(-1);
 END
 
-# Every topic is compared against the full prefix of this device, so the root
-# topic may safely be widened (e.g. to shellies/#) to cover several devices.
+# The root topic covers several devices (shellies/#), so every topic is
+# compared against the full prefix of this device - other Shellys are ignored.
 
 # Device availability (MQTT last will). A reconnect invalidates the values that
 # were read so far, so a fresh status snapshot is requested afterwards.
@@ -119,7 +119,7 @@ END</ListenerScriptPacketParser>
         <Port>$[Port]</Port>
         <UserName>$[UserName]</UserName>
         <Password>$[Password]</Password>
-        <RootTopic>$[mID]/#</RootTopic>
+        <RootTopic>shellies/#</RootTopic>
       </DeviceProperties>
       <Devices>
         <Device>
