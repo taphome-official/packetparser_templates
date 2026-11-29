@@ -13,9 +13,9 @@
 
 Device setup: open http://&lt;shellyIpAddress&gt; -&gt; Settings -&gt; Connectivity -&gt; MQTT. Enable MQTT, fill in "Server" as {MQTT broker IP}:{port} (and user/password if your broker requires them). Leave "Enable RPC over MQTT" ticked - that is how this template switches the relay. Tick "RPC status notifications over MQTT" and "Generic status update over MQTT" so the device publishes both the events/rpc and status/... topics. Note that MQTT and the Shelly Cloud connection are mutually exclusive.
 
-"Shelly topic (MQTT prefix)" is the value of the "MQTT Prefix" field on that same page, entered exactly as configured and without a trailing slash. By default it is the device ID - shellyplus1pm-&lt;deviceid&gt;, shelly1pmg3-&lt;deviceid&gt; or shelly1pmg4-&lt;deviceid&gt; (12 hex characters, lower case) - but it can be changed to anything, including a multi-level prefix such as shellies/shelly1pm-kitchen. The device then publishes to &lt;topic&gt;/status/switch:0, &lt;topic&gt;/status/sys, &lt;topic&gt;/events/rpc and &lt;topic&gt;/online, and accepts commands on &lt;topic&gt;/rpc.
+"Shelly topic (MQTT prefix)" is the value of the "MQTT Prefix" field on that same page, entered exactly as configured and without a trailing slash. Set it to shellies/&lt;your device name&gt;, for example shellies/shelly1pm-kitchen. The device then publishes to &lt;topic&gt;/status/switch:0, &lt;topic&gt;/status/sys, &lt;topic&gt;/events/rpc and &lt;topic&gt;/online, and accepts commands on &lt;topic&gt;/rpc.
 
-The module subscribes to &lt;topic&gt;/#, so it receives this device only. Incoming messages are additionally matched against the full prefix, so the root topic can safely be widened after import (for example to shellies/#) without other devices interfering.</Description>
+The module subscribes to the root topic shellies/#, so all Shelly devices sharing that prefix arrive on one subscription; every message is then matched against the Shelly topic above, and other devices are ignored. If the device uses the factory prefix (the device ID, shellyplus1pm-&lt;deviceid&gt;, shelly1pmg3-&lt;deviceid&gt; or shelly1pmg4-&lt;deviceid&gt;) instead of a shellies/ one, either change the prefix in the device to shellies/&lt;name&gt;, or after import change the module's Root topic to &lt;topic&gt;/#.</Description>
     <ImportParameters>
       <Parameter>
         <Name>Mqtt Broker ${ipAddress}</Name>
@@ -39,7 +39,7 @@ The module subscribes to &lt;topic&gt;/#, so it receives this device only. Incom
       </Parameter>
       <Parameter>
         <Name>Shelly topic (MQTT prefix)</Name>
-        <Value>shellyplus1pm-123456789012</Value>
+        <Value>shellies/shelly1pm</Value>
         <Id>mID</Id>
       </Parameter>
     </ImportParameters>
@@ -67,13 +67,13 @@ END</ReadScriptPacketParser>
         <CustomVariables>[{"Name":"plugTopic","ValueTypeId":2,"NumericValue":0,"StringValue":"$[mID]"},{"Name":"internalTemp","ValueTypeId":1,"NumericValue":"NaN"},{"Name":"isOnline","ValueTypeId":1,"NumericValue":1},{"Name":"gotStatus","ValueTypeId":1,"NumericValue":0},{"Name":"restartRequired","ValueTypeId":1,"NumericValue":0},{"Name":"uptime","ValueTypeId":1,"NumericValue":"NaN"},{"Name":"macAddress","ValueTypeId":2,"NumericValue":0,"StringValue":""},{"Name":"fwUpdate","ValueTypeId":2,"NumericValue":0,"StringValue":""}]</CustomVariables>
         <ServiceAttributesScriptsPacketParser>[{"AttributeDefinition":{"Name":"${temperature} [°C]"},"ReadFormula":"internalTemp"},{"AttributeDefinition":{"Name":"MAC"},"ReadFormula":"macAddress"},{"AttributeDefinition":{"Name":"Uptime [h]"},"ReadFormula":"IF(ISNAN(uptime), NaN, ROUND(uptime / 360) / 10)"},{"AttributeDefinition":{"Name":"Firmware update available"},"ReadFormula":"IF(LENGTH(fwUpdate), fwUpdate, \"-\")"}]</ServiceAttributesScriptsPacketParser>
         <ServiceActionsScriptsPacketParser>[{"ActionDefinition":{"Name":"${xml_update_fw}","NumericParameters":[],"BoolParameters":[],"EnumParameters":[]},"Script":"MQTTPUBLISH(plugTopic + \"/rpc\", \"{\\\"id\\\":1,\\\"src\\\":\\\"taphome\\\",\\\"method\\\":\\\"Shelly.Update\\\",\\\"params\\\":{\\\"stage\\\":\\\"stable\\\"}}\");\r\nRETURN(\"OK\");"},{"ActionDefinition":{"Name":"Reboot","NumericParameters":[],"BoolParameters":[],"EnumParameters":[]},"Script":"MQTTPUBLISH(plugTopic + \"/rpc\", \"{\\\"id\\\":1,\\\"src\\\":\\\"taphome\\\",\\\"method\\\":\\\"Shelly.Reboot\\\"}\");\r\nRETURN(\"OK\");"}]</ServiceActionsScriptsPacketParser>
-        <ListenerScriptPacketParser>IF(plugTopic = "shellyplus1pm-123456789012")
-    ADDERROR("Set correct 'plugTopic' value in module variables. It is the MQTT prefix from 'http://shellyIpAddress' -&gt; Settings -&gt; Connectivity -&gt; MQTT, by default the device ID such as 'shellyplus1pm-&lt;deviceid&gt;', 'shelly1pmg3-&lt;deviceid&gt;' or 'shelly1pmg4-&lt;deviceid&gt;'.");
+        <ListenerScriptPacketParser>IF(plugTopic = "shellies/shelly1pm")
+    ADDERROR("Set correct 'plugTopic' value in module variables. It is the MQTT prefix from 'http://shellyIpAddress' -&gt; Settings -&gt; Connectivity -&gt; MQTT, for example 'shellies/shelly1pm-kitchen'.");
     RETURN(-1);
 END
 
-# Every topic is compared against the full prefix of this device, so the root
-# topic may safely be widened (e.g. to shellies/#) to cover several devices.
+# The root topic covers several devices (shellies/#), so every topic is
+# compared against the full prefix of this device - other Shellys are ignored.
 
 # Device availability (MQTT last will). A reconnect invalidates the values that
 # were read so far, so a fresh status snapshot is requested afterwards.
@@ -147,7 +147,7 @@ END</ListenerScriptPacketParser>
         <Port>$[Port]</Port>
         <UserName>$[UserName]</UserName>
         <Password>$[Password]</Password>
-        <RootTopic>$[mID]/#</RootTopic>
+        <RootTopic>shellies/#</RootTopic>
       </DeviceProperties>
       <Devices>
         <Device>
