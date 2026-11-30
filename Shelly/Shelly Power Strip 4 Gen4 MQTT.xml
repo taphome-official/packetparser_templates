@@ -21,7 +21,7 @@ Sockets are numbered as in the Shelly app: Socket 1 is switch:0, Socket 4 is swi
     <ImportParameters>
       <Parameter>
         <Name>Mqtt Broker ${ipAddress}</Name>
-        <Value>10.0.6.2</Value>
+        <Value>127.0.0.1</Value>
         <Id>IpAddress</Id>
       </Parameter>
       <Parameter>

@@ -19,7 +19,7 @@ The module subscribes to the root topic shellies/#, so all Shelly devices sharin
     <ImportParameters>
       <Parameter>
         <Name>Mqtt Broker ${ipAddress}</Name>
-        <Value>10.0.6.2</Value>
+        <Value>127.0.0.1</Value>
         <Id>IpAddress</Id>
       </Parameter>
       <Parameter>
