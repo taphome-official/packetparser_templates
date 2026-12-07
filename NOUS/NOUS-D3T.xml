@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Templates format="2" protocolVersion="88">
+  <Template revision="1.0" id="bd207315-36f2-4c1d-b53e-2f07b67bb6fa">
+    <SuggestedCCUParameters />
+    <RevisionHistory>
+      <Revision id="1.0">Initial version</Revision>
+    </RevisionHistory>
+    <Name>NOUS D3T (Tasmota MQTT)</Name>
+    <CcuModel>PacketParserCCU</CcuModel>
+    <Producer>NOUS</Producer>
+    <Model>D3T</Model>
+    <Description>NOUS D3T relay with energy meter on Tasmota firmware over MQTT. In Tasmota set Configuration -> MQTT -> Host to the MQTT broker (the TapHome Core) and read the Topic there (default tasmota_XXXXXX).</Description>
+    <ImportParameters>
+      <Parameter>
+        <Name>MQTT broker ${ipAddress}</Name>
+        <Value>127.0.0.1</Value>
+        <Id>IpAddress</Id>
+      </Parameter>
+      <Parameter>
+        <Name>MQTT broker port</Name>
+        <Value>1883</Value>
+        <Id>Port</Id>
+      </Parameter>
+      <Parameter>
+        <Name>Tasmota topic (Configuration -> MQTT -> Topic)</Name>
+        <Value>tasmota_XXXXXX</Value>
+        <Id>Topic</Id>
+      </Parameter>
+    </ImportParameters>
+    <Module>
+      <Name>NOUS D3T</Name>
+      <Id>-1</Id>
+      <Model>PacketParserModuleMqtt</Model>
+      <DeviceProperties>
+        <IpAddress>$[IpAddress]</IpAddress>
+        <Port>$[Port]</Port>
+        <RootTopic>+/$[Topic]/#</RootTopic>
+        <InternalPollInterval>60000</InternalPollInterval>
+        <CustomVariables>[{"Name":"d3ttopic","ValueTypeId":2,"NumericValue":0,"StringValue":"$[Topic]"},{"Name":"sensor","ValueTypeId":2,"NumericValue":0,"StringValue":""}]</CustomVariables>
+        <ServiceAttributesScriptsPacketParser>[]</ServiceAttributesScriptsPacketParser>
+        <ListenerScriptPacketParser>if RECEIVEDMSG.Topic = "tele/" + d3ttopic + "/SENSOR"
+    sensor := TOSTRING(RECEIVEDMSG.Payload);
+end</ListenerScriptPacketParser>
+      </DeviceProperties>
+      <Devices>
+        <Device>
+          <Name>${dashboard_deviceSwitch}</Name>
+          <Model>PacketParserSwitch</Model>
+          <Id>-2</Id>
+          <DeviceProperties>
+            <ReadScriptPacketParser></ReadScriptPacketParser>
+            <InternalPollInterval>15000</InternalPollInterval>
+            <CustomVariables>[]</CustomVariables>
+            <ServiceAttributesScriptsPacketParser>[]</ServiceAttributesScriptsPacketParser>
+            <ServiceActionsScriptsPacketParser></ServiceActionsScriptsPacketParser>
+            <ListenerScriptPacketParser>var p := "";
+if RECEIVEDMSG.Topic = "tele/" + d3ttopic + "/STATE" or RECEIVEDMSG.Topic = "stat/" + d3ttopic + "/RESULT"
+    var j := PARSEJSON(RECEIVEDMSG.Payload, "POWER", true);
+    if !ISNULL(j)
+        p := j;
+    end
+end
+if RECEIVEDMSG.Topic = "stat/" + d3ttopic + "/POWER"
+    p := RECEIVEDMSG.Payload;
+end
+if p = "ON"
+    St := 1;
+end
+if p = "OFF"
+    St := 0;
+end</ListenerScriptPacketParser>
+            <ShouldDoPeriodicWrite>False</ShouldDoPeriodicWrite>
+            <NegateState>False</NegateState>
+            <OnStateIconId>60</OnStateIconId>
+            <OffStateIconId>61</OffStateIconId>
+            <OnStateName>${general_on}</OnStateName>
+            <OffStateName>${general_off}</OffStateName>
+            <ReadSwitchStateScriptPacketParser></ReadSwitchStateScriptPacketParser>
+            <WriteSwitchStateScriptPacketParser>MQTTPUBLISH("cmnd/" + d3ttopic + "/Power", IF(St = 1, "ON", "OFF"));</WriteSwitchStateScriptPacketParser>
+          </DeviceProperties>
+        </Device>
+        <Device>
+          <Name>${dashboard_deviceElectricityMeter}</Name>
+          <Model>PacketParserElectricityMeter</Model>
+          <Id>-3</Id>
+          <DeviceProperties>
+            <ReadScriptPacketParser></ReadScriptPacketParser>
+            <InternalPollInterval>15000</InternalPollInterval>
+            <CustomVariables>[]</CustomVariables>
+            <ServiceAttributesScriptsPacketParser>[{"AttributeDefinition":{"Name":"${electric_voltage} [V]"},"ReadFormula":"var v := parsejson(sensor, \u0022ENERGY.Voltage\u0022, true);\nIF(ISNULL(v), \u0022-\u0022, v)"},{"AttributeDefinition":{"Name":"${electric_current} [A]"},"ReadFormula":"var v := parsejson(sensor, \u0022ENERGY.Current\u0022, true);\nIF(ISNULL(v), \u0022-\u0022, v)"},{"AttributeDefinition":{"Name":"${power_factor}"},"ReadFormula":"var v := parsejson(sensor, \u0022ENERGY.Factor\u0022, true);\nIF(ISNULL(v), \u0022-\u0022, v)"},{"AttributeDefinition":{"Name":"${energy_today} [kWh]"},"ReadFormula":"var v := parsejson(sensor, \u0022ENERGY.Today\u0022, true);\nIF(ISNULL(v), \u0022-\u0022, v)"}]</ServiceAttributesScriptsPacketParser>
+            <ServiceActionsScriptsPacketParser></ServiceActionsScriptsPacketParser>
+            <ListenerScriptPacketParser>if RECEIVEDMSG.Topic = "tele/" + d3ttopic + "/SENSOR"
+    var w := PARSEJSON(RECEIVEDMSG.Payload, "ENERGY.Power", true);
+    if !ISNULL(w)
+        Ed := w / 1000.0;
+    end
+    var e := PARSEJSON(RECEIVEDMSG.Payload, "ENERGY.Total", true);
+    if !ISNULL(e)
+        To := e;
+    end
+end</ListenerScriptPacketParser>
+            <ReadTotalConsumptionScriptPacketParser></ReadTotalConsumptionScriptPacketParser>
+            <ReadDemandScriptPacketParser></ReadDemandScriptPacketParser>
+          </DeviceProperties>
+        </Device>
+        <Device>
+          <Name>${temperatureSensor}</Name>
+          <Model>PacketParserTemperatureSensor</Model>
+          <Id>-4</Id>
+          <DeviceProperties>
+            <DeviceType>0</DeviceType>
+            <InternalPollInterval>15000</InternalPollInterval>
+            <CustomVariables>[]</CustomVariables>
+            <ListenerScriptPacketParser>if RECEIVEDMSG.Topic = "tele/" + d3ttopic + "/SENSOR"
+    var t := PARSEJSON(RECEIVEDMSG.Payload, "ANALOG.Temperature1", true);
+    if !ISNULL(t)
+        Te := t;
+    end
+end</ListenerScriptPacketParser>
+          </DeviceProperties>
+        </Device>
+        <Device>
+          <Name>${electric_voltage}</Name>
+          <Model>PacketParserVariable</Model>
+          <Id>-5</Id>
+          <DeviceProperties>
+            <DeviceType>0</DeviceType>
+            <SerializedValueLogTypeConversions>{"87":"{\u0022ValueLogTypeConversionTypeId\u0022:3,\u0022SerializedValueLogTypeConversion\u0022:\u0022{\\u0022Value1OnInput\\u0022:0,\\u0022Value1OnOutput\\u0022:0,\\u0022Value2OnInput\\u0022:1,\\u0022Value2OnOutput\\u0022:1,\\u0022SourceValueLogTypes\\u0022:[62],\\u0022TargetValueLogType\\u0022:87}\u0022}"}</SerializedValueLogTypeConversions>
+            <InternalPollInterval>15000</InternalPollInterval>
+            <CustomVariables></CustomVariables>
+            <ListenerScriptPacketParser>if RECEIVEDMSG.Topic = "tele/" + d3ttopic + "/SENSOR"
+    var v := PARSEJSON(RECEIVEDMSG.Payload, "ENERGY.Voltage", true);
+    if !ISNULL(v)
+        Va := v;
+    end
+end</ListenerScriptPacketParser>
+            <IsReadOnly>True</IsReadOnly>
+          </DeviceProperties>
+        </Device>
+        <Device>
+          <Name>${electric_current}</Name>
+          <Model>PacketParserVariable</Model>
+          <Id>-6</Id>
+          <DeviceProperties>
+            <DeviceType>0</DeviceType>
+            <SerializedValueLogTypeConversions>{"88":"{\u0022ValueLogTypeConversionTypeId\u0022:3,\u0022SerializedValueLogTypeConversion\u0022:\u0022{\\u0022Value1OnInput\\u0022:0,\\u0022Value1OnOutput\\u0022:0,\\u0022Value2OnInput\\u0022:1,\\u0022Value2OnOutput\\u0022:1,\\u0022SourceValueLogTypes\\u0022:[62],\\u0022TargetValueLogType\\u0022:88}\u0022}"}</SerializedValueLogTypeConversions>
+            <InternalPollInterval>15000</InternalPollInterval>
+            <CustomVariables></CustomVariables>
+            <ListenerScriptPacketParser>if RECEIVEDMSG.Topic = "tele/" + d3ttopic + "/SENSOR"
+    var a := PARSEJSON(RECEIVEDMSG.Payload, "ENERGY.Current", true);
+    if !ISNULL(a)
+        Va := a;
+    end
+end</ListenerScriptPacketParser>
+            <IsReadOnly>True</IsReadOnly>
+          </DeviceProperties>
+        </Device>
+        <Device>
+          <Name>${power_factor}</Name>
+          <Model>PacketParserVariable</Model>
+          <Id>-7</Id>
+          <DeviceProperties>
+            <DeviceType>0</DeviceType>
+            <InternalPollInterval>15000</InternalPollInterval>
+            <CustomVariables></CustomVariables>
+            <ListenerScriptPacketParser>if RECEIVEDMSG.Topic = "tele/" + d3ttopic + "/SENSOR"
+    var f := PARSEJSON(RECEIVEDMSG.Payload, "ENERGY.Factor", true);
+    if !ISNULL(f)
+        Va := f;
+    end
+end</ListenerScriptPacketParser>
+            <IsReadOnly>True</IsReadOnly>
+          </DeviceProperties>
+        </Device>
+        <Device>
+          <Name>${energy_today}</Name>
+          <Model>PacketParserVariable</Model>
+          <Id>-8</Id>
+          <DeviceProperties>
+            <DeviceType>0</DeviceType>
+            <SerializedValueLogTypeConversions>{"59":"{\u0022ValueLogTypeConversionTypeId\u0022:3,\u0022SerializedValueLogTypeConversion\u0022:\u0022{\\u0022Value1OnInput\\u0022:0,\\u0022Value1OnOutput\\u0022:0,\\u0022Value2OnInput\\u0022:1,\\u0022Value2OnOutput\\u0022:1,\\u0022SourceValueLogTypes\\u0022:[62],\\u0022TargetValueLogType\\u0022:59}\u0022}"}</SerializedValueLogTypeConversions>
+            <InternalPollInterval>15000</InternalPollInterval>
+            <CustomVariables></CustomVariables>
+            <ListenerScriptPacketParser>if RECEIVEDMSG.Topic = "tele/" + d3ttopic + "/SENSOR"
+    var d := PARSEJSON(RECEIVEDMSG.Payload, "ENERGY.Today", true);
+    if !ISNULL(d)
+        Va := d;
+    end
+end</ListenerScriptPacketParser>
+            <IsReadOnly>True</IsReadOnly>
+          </DeviceProperties>
+        </Device>
+      </Devices>
+    </Module>
+  </Template>
+</Templates>
