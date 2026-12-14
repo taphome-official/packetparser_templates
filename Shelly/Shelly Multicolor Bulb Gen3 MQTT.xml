@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Templates format="2" protocolVersion="83">
+  <Template revision="1.0" id="9580300e-a907-4a30-b816-1a5e31038df3">
+    <SuggestedCCUParameters />
+    <RevisionHistory>
+      <Revision id="1.0">Initial version</Revision>
+    </RevisionHistory>
+    <Name>Shelly Multicolor Bulb Gen3 MQTT</Name>
+    <CcuModel>PacketParserCCU</CcuModel>
+    <Producer>Shelly</Producer>
+    <Model>Shelly Multicolor Bulb Gen3</Model>
+    <Description>Shelly Multicolor Bulb E27 Gen3 (S3BL-C010007AEU) over the Gen2+ RPC MQTT API, component rgbcct:0.
+
+Device setup: open http://&lt;bulb IP address&gt; -&gt; Settings -&gt; Connectivity -&gt; MQTT. Enable MQTT and fill in "Server" as {MQTT broker IP}:{port} (and user / password if the broker needs them). Keep "Enable RPC over MQTT" and "RPC status notifications over MQTT" ticked: the bulb then publishes every change to &lt;bulb topic&gt;/events/rpc and accepts commands on &lt;bulb topic&gt;/rpc. MQTT and the Shelly Cloud connection are mutually exclusive.
+
+"Bulb topic (MQTT prefix)" is the "MQTT Prefix" field on that page, without a trailing slash; by default the device ID, shellycolorblbg3-&lt;MAC address&gt;. The module subscribes to &lt;bulb topic&gt;/# and asks the bulb for its whole state at start and then regularly; the replies come on &lt;bulb topic&gt;/taphome/rpc.
+
+The bulb shows either a colour or a colour temperature (2700-6500 K); the value that is not shown is reported as unknown.</Description>
+    <ImportParameters>
+      <Parameter>
+        <Name>Mqtt Broker ${ipAddress}</Name>
+        <Value>127.0.0.1</Value>
+        <Id>IpAddress</Id>
+      </Parameter>
+      <Parameter>
+        <Name>Mqtt Broker port</Name>
+        <Value>1883</Value>
+        <Id>Port</Id>
+      </Parameter>
+      <Parameter>
+        <Name>Mqtt Broker user name</Name>
+        <Value></Value>
+        <Id>UserName</Id>
+      </Parameter>
+      <Parameter>
+        <Name>Mqtt Broker password</Name>
+        <Value></Value>
+        <Id>Password</Id>
+      </Parameter>
+      <Parameter>
+        <Name>Bulb topic (MQTT prefix)</Name>
+        <Value>shellycolorblbg3-deviceid</Value>
+        <Id>mID</Id>
+      </Parameter>
+    </ImportParameters>
+    <Module>
+      <Name>Shelly Multicolor Bulb Gen3 MQTT</Name>
+      <Id>-1</Id>
+      <Model>PacketParserModuleMqtt</Model>
+      <DeviceProperties>
+        <ReadScriptPacketParser>IF isOnline = 0
+    ADDWARNING("Device is offline (MQTT LWT)");
+END
+
+# the bulb notifies only changes - ask for the whole state at start and then regularly
+MQTTPUBLISH(lampTopic + "/rpc", "{\"id\":1,\"src\":\"" + lampTopic + "/taphome\",\"method\":\"RGBCCT.GetStatus\",\"params\":{\"id\":0}}");</ReadScriptPacketParser>
+        <InternalPollInterval>30000</InternalPollInterval>
+        <CustomVariables>[{"Name":"lampTopic","ValueTypeId":2,"NumericValue":0,"StringValue":"$[mID]"},{"Name":"isOnline","ValueTypeId":1,"NumericValue":1}]</CustomVariables>
+        <ServiceAttributesScriptsPacketParser>[]</ServiceAttributesScriptsPacketParser>
+        <ServiceActionsScriptsPacketParser>[{"ActionDefinition":{"Name":"${restart}","NumericParameters":[],"BoolParameters":[],"EnumParameters":[]},"Script":"MQTTPUBLISH(lampTopic + \"/rpc\", \"{\\\"id\\\":1,\\\"src\\\":\\\"\" + lampTopic + \"/taphome\\\",\\\"method\\\":\\\"Shelly.Reboot\\\"}\");\r\n\"OK\";"}]</ServiceActionsScriptsPacketParser>
+        <ListenerScriptPacketParser>IF RECEIVEDMSG.TOPIC = lampTopic + "/online"
+    isOnline := IF(TOSTRING(RECEIVEDMSG.PAYLOAD) = "true", 1, 0);
+END</ListenerScriptPacketParser>
+        <IpAddress>$[IpAddress]</IpAddress>
+        <Port>$[Port]</Port>
+        <UserName>$[UserName]</UserName>
+        <Password>$[Password]</Password>
+        <RootTopic>$[mID]/#</RootTopic>
+      </DeviceProperties>
+      <Devices>
+        <Device>
+          <Name>${dashboard_deviceRGBLight}</Name>
+          <Model>PacketParserHSBLight</Model>
+          <Id>-2</Id>
+          <DeviceProperties>
+            <ReadScriptPacketParser></ReadScriptPacketParser>
+            <InternalPollInterval>15000</InternalPollInterval>
+            <CustomVariables>[{"Name":"lampMode","ValueTypeId":2,"NumericValue":0,"StringValue":""},{"Name":"lampOn","ValueTypeId":1,"NumericValue":0},{"Name":"lampBrightness","ValueTypeId":1,"NumericValue":0},{"Name":"lampCt","ValueTypeId":1,"NumericValue":0},{"Name":"lampR","ValueTypeId":1,"NumericValue":0},{"Name":"lampG","ValueTypeId":1,"NumericValue":0},{"Name":"lampB","ValueTypeId":1,"NumericValue":0},{"Name":"lampPower","ValueTypeId":1,"NumericValue":"NaN"},{"Name":"lampEnergy","ValueTypeId":1,"NumericValue":"NaN"}]</CustomVariables>
+            <ServiceAttributesScriptsPacketParser>[{"AttributeDefinition":{"Name":"${device_variable_electricitydemand} [W]"},"ReadFormula":"lampPower"},{"AttributeDefinition":{"Name":"${device_variable_electricityconsumption} [Wh]"},"ReadFormula":"lampEnergy"}]</ServiceAttributesScriptsPacketParser>
+            <ServiceActionsScriptsPacketParser>[]</ServiceActionsScriptsPacketParser>
+            <ListenerScriptPacketParser># events/rpc: NotifyStatus on every change, taphome/rpc: the reply to the module's RGBCCT.GetStatus,
+# status/rgbcct:0: published when "Generic status update over MQTT" is ticked
+VAR path := "";
+
+IF RECEIVEDMSG.TOPIC = lampTopic + "/events/rpc"
+    path := "$.params['rgbcct:0']";
+ELSEIF RECEIVEDMSG.TOPIC = lampTopic + "/taphome/rpc"
+    path := "$.result";
+ELSEIF RECEIVEDMSG.TOPIC = lampTopic + "/status/rgbcct:0"
+    path := "$";
+ELSE
+    RETURN(0);
+END
+
+VAR power := PARSEJSON(RECEIVEDMSG.PAYLOAD, path + ".apower", 1);
+IF !ISNULL(power)
+    lampPower := power;
+END
+
+VAR energy := PARSEJSON(RECEIVEDMSG.PAYLOAD, path + ".aenergy.total", 1);
+IF !ISNULL(energy)
+    lampEnergy := energy;
+END
+
+VAR mode := PARSEJSON(RECEIVEDMSG.PAYLOAD, path + ".mode", 1);
+VAR output := PARSEJSON(RECEIVEDMSG.PAYLOAD, path + ".output", 1);
+VAR brightness := PARSEJSON(RECEIVEDMSG.PAYLOAD, path + ".brightness", 1);
+VAR ctValue := PARSEJSON(RECEIVEDMSG.PAYLOAD, path + ".ct", 1);
+VAR r := PARSEJSON(RECEIVEDMSG.PAYLOAD, path + ".rgb[0]", 1);
+VAR g := PARSEJSON(RECEIVEDMSG.PAYLOAD, path + ".rgb[1]", 1);
+VAR b := PARSEJSON(RECEIVEDMSG.PAYLOAD, path + ".rgb[2]", 1);
+
+# a notification of the power or the energy only does not change the light
+IF ISNULL(mode) AND ISNULL(output) AND ISNULL(brightness) AND ISNULL(ctValue) AND ISNULL(r)
+    RETURN(0);
+END
+
+IF !ISNULL(mode)
+    lampMode := mode;
+END
+IF !ISNULL(output)
+    lampOn := IF(output, 1, 0);
+END
+IF !ISNULL(brightness)
+    lampBrightness := brightness;
+END
+IF !ISNULL(ctValue)
+    lampCt := ctValue;
+END
+IF !ISNULL(r) AND !ISNULL(g) AND !ISNULL(b)
+    lampR := r;
+    lampG := g;
+    lampB := b;
+END
+
+# the bulb shows either the colour or the colour temperature, the other one is reported as unknown
+IF lampMode = "cct"
+    Hd := NaN;
+    Sa := NaN;
+    Ct := lampCt;
+ELSEIF lampMode = "rgb"
+    VAR hsv := RGBTOHSV(lampR, lampG, lampB);
+    Hd := ROUND(hsv.Hue);
+    Sa := ROUND(hsv.Saturation * 100.0) / 100.0;
+    Ct := NaN;
+END
+
+Hb := IF(lampOn = 1, lampBrightness / 100.0, 0);</ListenerScriptPacketParser>
+            <ShouldDoPeriodicWrite>False</ShouldDoPeriodicWrite>
+            <MinColorTemperature>2700</MinColorTemperature>
+            <MaxColorTemperature>6500</MaxColorTemperature>
+            <ReadHueScriptPacketParser></ReadHueScriptPacketParser>
+            <ReadSaturationScriptPacketParser></ReadSaturationScriptPacketParser>
+            <ReadBrightnessScriptPacketParser></ReadBrightnessScriptPacketParser>
+            <ReadCCTScriptPacketParser></ReadCCTScriptPacketParser>
+            <WriteHueScriptPacketParser>IF !ISNAN(Ct)
+    RETURN(0);
+END
+
+VAR color := HSVTORGB(Hd, Sa, 1);
+MQTTPUBLISH(lampTopic + "/rpc", "{\"id\":1,\"src\":\"" + lampTopic + "/taphome\",\"method\":\"RGBCCT.Set\",\"params\":{\"id\":0,\"mode\":\"rgb\",\"rgb\":[" + color.RED + "," + color.GREEN + "," + color.BLUE + "]}}");</WriteHueScriptPacketParser>
+            <WriteSaturationScriptPacketParser>IF !ISNAN(Ct)
+    RETURN(0);
+END
+
+VAR color := HSVTORGB(Hd, Sa, 1);
+MQTTPUBLISH(lampTopic + "/rpc", "{\"id\":1,\"src\":\"" + lampTopic + "/taphome\",\"method\":\"RGBCCT.Set\",\"params\":{\"id\":0,\"mode\":\"rgb\",\"rgb\":[" + color.RED + "," + color.GREEN + "," + color.BLUE + "]}}");</WriteSaturationScriptPacketParser>
+            <WriteBrightnessScriptPacketParser>MQTTPUBLISH(lampTopic + "/rpc", "{\"id\":1,\"src\":\"" + lampTopic + "/taphome\",\"method\":\"RGBCCT.Set\",\"params\":{\"id\":0,\"on\":" + IF(St, "true", "false") + ",\"brightness\":" + ROUND(Hb * 100.0) + "}}");</WriteBrightnessScriptPacketParser>
+            <WriteCCTScriptPacketParser>IF ISNAN(Ct)
+    RETURN(0);
+END
+
+MQTTPUBLISH(lampTopic + "/rpc", "{\"id\":1,\"src\":\"" + lampTopic + "/taphome\",\"method\":\"RGBCCT.Set\",\"params\":{\"id\":0,\"mode\":\"cct\",\"ct\":" + ROUND(Ct) + "}}");</WriteCCTScriptPacketParser>
+          </DeviceProperties>
+        </Device>
+      </Devices>
+    </Module>
+  </Template>
+</Templates>

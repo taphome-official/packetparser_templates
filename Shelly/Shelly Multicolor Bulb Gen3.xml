@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Templates format="2" protocolVersion="74">
+  <Template revision="1.0" id="2e9e79d1-6d65-4ac5-b17e-53cdb6088b95">
+    <SuggestedCCUParameters />
+    <RevisionHistory>
+      <Revision id="1.0">Initial version</Revision>
+    </RevisionHistory>
+    <Name>Shelly Multicolor Bulb Gen3</Name>
+    <CcuModel>PacketParserCCU</CcuModel>
+    <Producer>Shelly</Producer>
+    <Model>Shelly Multicolor Bulb Gen3</Model>
+    <Description>Shelly Multicolor Bulb E27 Gen3 (S3BL-C010007AEU) over the local HTTP RPC API, component rgbcct:0. The device authentication must be off.
+Colour, colour temperature (2700-6500 K), brightness, power and energy. The bulb shows either a colour or a colour temperature; the value that is not shown is reported as unknown.</Description>
+    <ImportParameters>
+      <Parameter>
+        <Name>${ipAddress}</Name>
+        <Value>192.168.0.1</Value>
+        <Id>IpAddress</Id>
+      </Parameter>
+    </ImportParameters>
+    <Module>
+      <Name>Shelly Multicolor Bulb Gen3</Name>
+      <Id>-1</Id>
+      <Model>PacketParserModuleHttp</Model>
+      <DeviceProperties>
+        <ReadScriptPacketParser>VAR response := SENDHTTPREQUEST("/rpc/RGBCCT.GetStatus?id=0");
+
+IF response.IsSuccess
+    StatusJson := response.Content;
+ELSE
+    StatusJson := "";
+    ADDERROR(response.StatusCode + " (" + response.ReasonPhrase + ")");
+END</ReadScriptPacketParser>
+        <InternalPollInterval>1000</InternalPollInterval>
+        <CustomVariables>[{"Name":"StatusJson","ValueTypeId":2,"NumericValue":0,"StringValue":""},{"Name":"debounceUntil","ValueTypeId":1,"NumericValue":0}]</CustomVariables>
+        <ServiceAttributesScriptsPacketParser>[{"AttributeDefinition":{"Name":"Wifi"},"ReadFormula":"VAR response := SENDHTTPREQUEST(\"/rpc/WiFi.GetStatus\");\r\nIF !response.IsSuccess\r\n    RETURN(\"-\");\r\nEND\r\nVAR value := PARSEJSON(response.Content, \"ssid\", 1);\r\nIF(ISNULL(value), \"-\", value);"},{"AttributeDefinition":{"Name":"${ipAddress}"},"ReadFormula":"VAR response := SENDHTTPREQUEST(\"/rpc/WiFi.GetStatus\");\r\nIF !response.IsSuccess\r\n    RETURN(\"-\");\r\nEND\r\nVAR value := PARSEJSON(response.Content, \"sta_ip\", 1);\r\nIF(ISNULL(value), \"-\", value);"},{"AttributeDefinition":{"Name":"${xml_signal_strength} [dB]"},"ReadFormula":"VAR response := SENDHTTPREQUEST(\"/rpc/WiFi.GetStatus\");\r\nIF !response.IsSuccess\r\n    RETURN(\"-\");\r\nEND\r\nVAR value := PARSEJSON(response.Content, \"rssi\", 1);\r\nIF(ISNULL(value), \"-\", value);"},{"AttributeDefinition":{"Name":"MAC"},"ReadFormula":"VAR response := SENDHTTPREQUEST(\"/rpc/Shelly.GetDeviceInfo\");\r\nIF !response.IsSuccess\r\n    RETURN(\"-\");\r\nEND\r\nVAR value := PARSEJSON(response.Content, \"mac\", 1);\r\nIF(ISNULL(value), \"-\", value);"},{"AttributeDefinition":{"Name":"Firmware"},"ReadFormula":"VAR response := SENDHTTPREQUEST(\"/rpc/Shelly.GetDeviceInfo\");\r\nIF !response.IsSuccess\r\n    RETURN(\"-\");\r\nEND\r\nVAR value := PARSEJSON(response.Content, \"ver\", 1);\r\nIF(ISNULL(value), \"-\", value);"}]</ServiceAttributesScriptsPacketParser>
+        <ServiceActionsScriptsPacketParser>[{"ActionDefinition":{"Name":"${xml_update_fw}","NumericParameters":[],"BoolParameters":[],"EnumParameters":[]},"Script":"VAR response := SENDHTTPREQUEST(\"/rpc/Shelly.Update?stage=\\\"stable\\\"\");\r\nIF response.IsSuccess\r\n    RETURN(\"OK\");\r\nELSE\r\n    RETURN(\"Error\");\r\nEND"},{"ActionDefinition":{"Name":"${restart}","NumericParameters":[],"BoolParameters":[],"EnumParameters":[]},"Script":"VAR response := SENDHTTPREQUEST(\"/rpc/Shelly.Reboot\");\r\nIF response.IsSuccess\r\n    RETURN(\"OK\");\r\nELSE\r\n    RETURN(\"Error\");\r\nEND"}]</ServiceActionsScriptsPacketParser>
+        <IpAddress>$[IpAddress]</IpAddress>
+        <Port>80</Port>
+        <UseHttps>False</UseHttps>
+      </DeviceProperties>
+      <Devices>
+        <Device>
+          <Name>${dashboard_deviceRGBLight}</Name>
+          <Model>PacketParserHSBLight</Model>
+          <Id>-2</Id>
+          <DeviceProperties>
+            <ReadScriptPacketParser></ReadScriptPacketParser>
+            <InternalPollInterval>1000</InternalPollInterval>
+            <CustomVariables>[]</CustomVariables>
+            <ServiceAttributesScriptsPacketParser>[{"AttributeDefinition":{"Name":"${device_variable_electricitydemand} [W]"},"ReadFormula":"PARSEJSON(StatusJson, \"apower\", 1);"},{"AttributeDefinition":{"Name":"${device_variable_electricityconsumption} [Wh]"},"ReadFormula":"PARSEJSON(StatusJson, \"aenergy.total\", 1);"}]</ServiceAttributesScriptsPacketParser>
+            <ServiceActionsScriptsPacketParser>[]</ServiceActionsScriptsPacketParser>
+            <ShouldDoPeriodicWrite>False</ShouldDoPeriodicWrite>
+            <MinColorTemperature>2700</MinColorTemperature>
+            <MaxColorTemperature>6500</MaxColorTemperature>
+            <ReadHueScriptPacketParser>VAR now := NOW();
+
+IF now.TICKS &lt; debounceUntil
+    RETURN(Hd);
+END
+
+VAR mode := PARSEJSON(StatusJson, "$.mode", 1);
+
+# in colour temperature mode the colour is not shown
+IF ISNULL(mode) OR mode != "rgb"
+    RETURN(NaN);
+END
+
+VAR r := PARSEJSON(StatusJson, "$.rgb[0]", 1);
+VAR g := PARSEJSON(StatusJson, "$.rgb[1]", 1);
+VAR b := PARSEJSON(StatusJson, "$.rgb[2]", 1);
+
+IF ISNULL(r) OR ISNULL(g) OR ISNULL(b)
+    RETURN(NaN);
+END
+
+VAR hsv := RGBTOHSV(r, g, b);
+ROUND(hsv.Hue);</ReadHueScriptPacketParser>
+            <ReadSaturationScriptPacketParser>VAR now := NOW();
+
+IF now.TICKS &lt; debounceUntil
+    RETURN(Sa);
+END
+
+VAR mode := PARSEJSON(StatusJson, "$.mode", 1);
+
+# in colour temperature mode the colour is not shown
+IF ISNULL(mode) OR mode != "rgb"
+    RETURN(NaN);
+END
+
+VAR r := PARSEJSON(StatusJson, "$.rgb[0]", 1);
+VAR g := PARSEJSON(StatusJson, "$.rgb[1]", 1);
+VAR b := PARSEJSON(StatusJson, "$.rgb[2]", 1);
+
+IF ISNULL(r) OR ISNULL(g) OR ISNULL(b)
+    RETURN(NaN);
+END
+
+VAR hsv := RGBTOHSV(r, g, b);
+ROUND(hsv.Saturation * 100.0) / 100.0;</ReadSaturationScriptPacketParser>
+            <ReadBrightnessScriptPacketParser>VAR now := NOW();
+
+IF now.TICKS &lt; debounceUntil
+    RETURN(Hb);
+END
+
+VAR output := PARSEJSON(StatusJson, "$.output", 1);
+VAR brightness := PARSEJSON(StatusJson, "$.brightness", 1);
+
+IF ISNULL(output) OR ISNULL(brightness)
+    RETURN(NaN);
+END
+
+IF(output, brightness / 100.0, 0);</ReadBrightnessScriptPacketParser>
+            <ReadCCTScriptPacketParser>VAR now := NOW();
+
+IF now.TICKS &lt; debounceUntil
+    RETURN(Ct);
+END
+
+VAR mode := PARSEJSON(StatusJson, "$.mode", 1);
+VAR ctValue := PARSEJSON(StatusJson, "$.ct", 1);
+
+# in colour mode the colour temperature is not shown
+IF ISNULL(mode) OR ISNULL(ctValue) OR mode != "cct"
+    RETURN(NaN);
+END
+
+ctValue;</ReadCCTScriptPacketParser>
+            <WriteHueScriptPacketParser>IF !ISNAN(Ct)
+    RETURN(0);
+END
+
+VAR color := HSVTORGB(Hd, Sa, 1);
+VAR response := SENDHTTPREQUEST("/rpc/RGBCCT.Set?id=0&amp;mode=rgb&amp;rgb=[" + color.RED + "," + color.GREEN + "," + color.BLUE + "]");
+
+IF !response.IsSuccess
+    ADDERROR("RGBCCT.Set rgb: " + response.StatusCode + " " + response.Content);
+END
+
+VAR now := NOW();
+debounceUntil := now.TICKS + 3500;</WriteHueScriptPacketParser>
+            <WriteSaturationScriptPacketParser>IF !ISNAN(Ct)
+    RETURN(0);
+END
+
+VAR color := HSVTORGB(Hd, Sa, 1);
+VAR response := SENDHTTPREQUEST("/rpc/RGBCCT.Set?id=0&amp;mode=rgb&amp;rgb=[" + color.RED + "," + color.GREEN + "," + color.BLUE + "]");
+
+IF !response.IsSuccess
+    ADDERROR("RGBCCT.Set rgb: " + response.StatusCode + " " + response.Content);
+END
+
+VAR now := NOW();
+debounceUntil := now.TICKS + 3500;</WriteSaturationScriptPacketParser>
+            <WriteBrightnessScriptPacketParser>VAR response := SENDHTTPREQUEST("/rpc/RGBCCT.Set?id=0&amp;on=" + IF(St, "true", "false") + "&amp;brightness=" + ROUND(Hb * 100.0));
+
+IF !response.IsSuccess
+    ADDERROR("RGBCCT.Set brightness: " + response.StatusCode + " " + response.Content);
+END
+
+VAR now := NOW();
+debounceUntil := now.TICKS + 3500;</WriteBrightnessScriptPacketParser>
+            <WriteCCTScriptPacketParser>IF ISNAN(Ct)
+    RETURN(0);
+END
+
+VAR response := SENDHTTPREQUEST("/rpc/RGBCCT.Set?id=0&amp;mode=cct&amp;ct=" + ROUND(Ct));
+
+IF !response.IsSuccess
+    ADDERROR("RGBCCT.Set ct: " + response.StatusCode + " " + response.Content);
+END
+
+VAR now := NOW();
+debounceUntil := now.TICKS + 3500;</WriteCCTScriptPacketParser>
+          </DeviceProperties>
+        </Device>
+      </Devices>
+    </Module>
+  </Template>
+</Templates>
