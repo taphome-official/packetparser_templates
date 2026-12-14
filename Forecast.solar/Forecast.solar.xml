@@ -24,7 +24,7 @@
             <Id>PV_declination</Id>
         </Parameter>
         <Parameter>
-            <Name>PV_azimuth: orientácia PV voči severu (0 = sever, 180 = juh)</Name>
+            <Name>PV_azimuth: orientácia voči juhu (-90 = východ, 0 = juh, 90 = západ, ±180 = sever)</Name>
             <Value>0</Value>
             <Id>PV_azimuth</Id>
         </Parameter>     
